@@ -323,8 +323,8 @@ def esp32_create_combined_bin(source, target, env):
         max_size = env.BoardConfig().get("upload.maximum_size", 1)
         elf_file = os.path.normpath(env.subst("$BUILD_DIR/${PROGNAME}.elf"))
         fw_size = 0
-        size_cmd = env.subst("$SIZETOOL") + " -A -d " + elf_file
-        size_output = subprocess.check_output(size_cmd, shell=True, text=True)
+        size_cmd = [env.subst("$SIZETOOL").strip('"'), "-A", "-d", elf_file]
+        size_output = subprocess.check_output(size_cmd, text=True)
         size_regexp = re.compile(env.get("SIZEPROGREGEXP"))
         for line in size_output.splitlines():
             m = size_regexp.match(line)
