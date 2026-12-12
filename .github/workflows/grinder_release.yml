@@ -42,6 +42,7 @@ jobs:
           ./build/host-tests/grinder_ble_protocol_test
           python3 -B tools/test_grinder_ble_setup.py
           python3 -B tools/test_grinder_ble_watchdog.py
+          python3 -B tools/test_grinder_ble_bench.py
           python3 -B tools/test_grinder_ble_web_poll.py
           python3 -B tools/test_grinder_ble_wifi_retry.py
           python3 -B tools/test_grinder_mdns_probe.py -v

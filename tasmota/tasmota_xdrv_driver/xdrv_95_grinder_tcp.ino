@@ -757,6 +757,8 @@ bool Xdrv95(uint32_t function) {
     case FUNC_COMMAND:
 #ifndef USE_GRINDER_BLE
       result = DecodeCommand(kGrinderCommands, GrinderCommand);
+#elif defined(GRINDER_BLE_BENCH)
+      result = DecodeCommand(kGrinderBenchCommands, GrinderBenchCommands);
 #endif
       break;
     case FUNC_SET_POWER:
