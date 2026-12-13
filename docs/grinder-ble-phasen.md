@@ -141,6 +141,10 @@ oder ohne Client nach 90 s startet WLAN wieder. Keine Änderung der
 gespeicherten Netzwerkeinstellungen. Bei Bedarf ohne Last neu starten.
 `GrinderInterval` vor dem nächsten Block auslesen: `WifiRun=stopped`
 bezeichnet den erfolgreichen Treiberstopp, keine Messung der Funkleistung.
+Die Messung beginnt erst beim erfolgreichen Stopp. Beim WLAN-Neustart bleibt
+der Messblock eingefroren, auch nach erneutem BLE-Verbindungsaufbau. Mit
+`GrinderInterval 6` oder `GrinderPause 1` einen neuen Block starten. Wartung,
+OTA und Neustart verwerfen einen noch ausstehenden WLAN-Stopp.
 
 **Athom V3, 12.12.2026, Messbuild 18:14:15, Windows USB-BLE statt HDS.**
 ABBA ohne Last, je Block fünf PINGs im Abstand von 650 ms, dann 24 Fast-OFF

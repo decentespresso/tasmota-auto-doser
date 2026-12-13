@@ -16,10 +16,12 @@ struct GrinderBleBench {
   bool pending = false;
   bool paused = false;
   bool hadOwner = false;
+  bool recording = true;
   const char *run = "normal";
   uint16_t lastInterval = 0;
 
   void record(const GrinderBlePacket &packet, uint32_t nowUs) {
+    if (!recording) { return; }
     if (total < capacity) {
       samples[total] = {nowUs - packet.receivedUs, packet.interval, packet.data[0]};
     }
@@ -34,13 +36,18 @@ static void GrinderBenchPollWifi() {
   auto &b = GrinderBench;
   if (!b.pending && !b.paused) { return; }
   const uint32_t elapsed = millis() - b.changedAt;
-  if (b.pending && elapsed < 1500) { return; }
   portENTER_CRITICAL(&GrinderBleMux);
+  const bool enabled = GrinderBleInput.enabled;
+  const bool cancel = b.pending && (!enabled || GrinderTcp.suspended ||
+                                    TasmotaGlobal.restart_flag || TasmotaGlobal.ota_state_flag);
+  if (b.pending && !cancel && elapsed < 1500) {
+    portEXIT_CRITICAL(&GrinderBleMux);
+    return;
+  }
   const bool connected = GrinderBleInput.owner.connected();
   const bool busy = connected || GrinderBleInput.contender.connected() || GrinderTcpRelayStateOn();
   b.hadOwner |= connected;
-  const bool change = !busy && (b.pending || b.hadOwner || elapsed >= 90000);
-  const bool enabled = GrinderBleInput.enabled;
+  const bool change = !cancel && !busy && (b.pending || b.hadOwner || elapsed >= 90000);
   if (change) { GrinderBleInput.enabled = false; }
   portEXIT_CRITICAL(&GrinderBleMux);
   if (!change) {
@@ -50,9 +57,12 @@ static void GrinderBenchPollWifi() {
   if (b.pending) {
     b.pending = false;
     b.paused = esp_wifi_stop() == ESP_OK;
+    b.recording = b.paused;
     b.run = b.paused ? "stopped" : "failed";
     b.changedAt = millis();
   } else {
+    // Keep the stopped-WiFi snapshot intact across recovery and BLE reconnects.
+    b.recording = false;
     if (esp_wifi_start() == ESP_OK) {
       esp_wifi_connect();
       b.paused = false;
@@ -80,6 +90,7 @@ static void CmndGrinderPause() {
   portEXIT_CRITICAL(&GrinderBleMux);
   if (idle) {
     GrinderBench.pending = true;
+    GrinderBench.recording = false;
     GrinderBench.hadOwner = false;
     GrinderBench.changedAt = millis();
     GrinderBench.total = 0;
@@ -99,10 +110,11 @@ static void CmndGrinderInterval(void) {
     }
     const uint16_t requested = atoi(data);
     portENTER_CRITICAL(&GrinderBleMux);
-    const bool busy = GrinderBleInput.owner.connected() || GrinderBleInput.contender.connected() ||
-                      GrinderTcpRelayStateOn();
+    const bool busy = GrinderBench.pending || GrinderBench.paused || GrinderBleInput.owner.connected() ||
+                      GrinderBleInput.contender.connected() || GrinderTcpRelayStateOn();
     if (!busy) {
       GrinderBench.request = requested;
+      GrinderBench.recording = true;
       GrinderBench.run = "normal";
       GrinderBench.lastInterval = 0;
       GrinderBench.total = 0;

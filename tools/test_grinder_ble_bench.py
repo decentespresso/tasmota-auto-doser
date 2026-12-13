@@ -31,7 +31,9 @@ bool relayOn;
 bool GrinderTcpRelayStateOn() { return relayOn; }
 uint32_t now;
 uint32_t millis() { return now; }
+struct { uint32_t last_rx; bool greeted, suspended; char plug_mac[18]; } GrinderTcp{};
 #ifdef GRINDER_BLE_BENCH
+struct { bool restart_flag, ota_state_flag; } TasmotaGlobal{};
 struct { size_t data_len; const char *data; } XdrvMailbox;
 std::string response;
 void ResponseCmndChar(const char *s) { response = s; }
@@ -85,7 +87,6 @@ struct NimBLECharacteristicCallbacks {
 };
 uint32_t clockUs;
 uint32_t micros() { return clockUs; }
-struct { uint32_t last_rx; bool greeted; char plug_mac[18]; } GrinderTcp{};
 void GrinderBleReject(const GrinderBlePeer &, uint8_t, GrinderTcpReason) { assert(false); }
 void GrinderBleCloseOwner(const GrinderBlePeer &, const char *) { assert(false); }
 bool GrinderBleOwnsRelayLink() { return true; }
@@ -120,20 +121,54 @@ void command(const char *data) {
   XdrvMailbox = {strlen(data), data};
   GrinderBenchCommands[0]();
 }
-int main() {
+void fastOff(uint16_t interval) {
+  GrinderBlePacket packet{};
+  packet.length = 2;
+  packet.data[0] = 7;
+  packet.data[1] = '!';
+  packet.interval = interval;
+  relayOn = true;
+  GrinderBleProcessCommand(GrinderBleInput.owner, {7, false, GrinderTcpParseLine("!", true)}, packet);
+  assert(!relayOn);
+}
+int main(int argc, char **) {
   GrinderBleInput.enabled = true;
   assert(GrinderBench.request == 6);
   XdrvMailbox = {1, "1"};
+  if (argc > 1) {
+    for (bool *flag : {&GrinderTcp.suspended, &TasmotaGlobal.restart_flag,
+                       &TasmotaGlobal.ota_state_flag, &GrinderBleInput.enabled}) {
+      CmndGrinderPause();
+      assert(GrinderBench.pending);
+      *flag = !*flag;
+      GrinderBenchPollWifi();
+      *flag = !*flag;
+      now += 1500;
+      GrinderBenchPollWifi();
+      assert(running && !GrinderBench.pending && !strcmp(GrinderBench.run, "cancelled"));
+    }
+    return 0;
+  }
   CmndGrinderPause();
   GrinderBenchPollWifi();
   assert(running);
+  command("12");
+  assert(response == "Busy");
+  GrinderBleInput.connect(1, now);
+  fastOff(12);
+  GrinderBleInput.disconnect(1);
+  assert(GrinderBench.total == 0);
   now += 1500;
   GrinderBenchPollWifi();
   assert(!running && GrinderBleInput.enabled);
+  command("12");
+  assert(response == "Busy");
   GrinderBleInput.connect(1, now);
   now += 91000;
   GrinderBenchPollWifi();
   assert(!running);
+  fastOff(6);
+  assert(GrinderBench.total == 1);
   GrinderBleInput.disconnect(1);
   relayOn = true;
   GrinderBenchPollWifi();
@@ -141,19 +176,36 @@ int main() {
   relayOn = false;
   GrinderBenchPollWifi();
   assert(running);
+  command("");
+  const std::string stopped = response;
+  assert(stopped.find("\"WifiRun\":\"stopped\"") != std::string::npos);
+  GrinderBleInput.connect(1, now);
+  fastOff(12);
+  GrinderBleInput.disconnect(1);
+  command("");
+  assert(response == stopped);
+  XdrvMailbox = {1, "1"};
   CmndGrinderPause();
   now += 1500;
   GrinderBenchPollWifi();
-  assert(!running);
+  assert(!running && !GrinderBench.total);
   now += 90000;
   GrinderBenchPollWifi();
   assert(running);
+  fastOff(6);
+  assert(GrinderBench.total == 0);
+  command("6");
+  fastOff(6);
+  assert(GrinderBench.total == 1);
+  XdrvMailbox = {1, "1"};
   CmndGrinderPause();
   GrinderBleInput.connect(1, now);
   now += 1500;
   GrinderBenchPollWifi();
   assert(running && !GrinderBench.pending);
   GrinderBleInput.disconnect(1);
+  fastOff(6);
+  assert(GrinderBench.total == 0);
   GrinderBleServerCallbacks serverCb;
   GrinderBleCharacteristicCallbacks writeCb;
   NimBLEServerCallbacks &links = serverCb;
@@ -207,6 +259,7 @@ int main() {
         subprocess.run(compile_args + ["-DTEST_PRODUCTION"], input=source, text=True, check=True)
         subprocess.run([str(binary)], timeout=5, check=True)
         subprocess.run(compile_args, input=source, text=True, check=True)
+        subprocess.run([str(binary), "maintenance"], timeout=5, check=True)
         lines = subprocess.check_output([str(binary)], text=True, timeout=5).splitlines()
     assert len(lines) == 8
     result = summarize(json.loads(lines[0]))

@@ -253,7 +253,7 @@ static void GrinderBleProcessCommand(const GrinderBlePeer &owner, const GrinderB
   }
   GrinderTcp.last_rx = packet.receivedAt;
 #ifdef GRINDER_BLE_BENCH
-  GrinderBench.lastInterval = packet.interval;
+  if (GrinderBench.recording) { GrinderBench.lastInterval = packet.interval; }
 #endif
   switch (command.parsed.action) {
     case GRINDER_TCP_ACTION_HELLO:
