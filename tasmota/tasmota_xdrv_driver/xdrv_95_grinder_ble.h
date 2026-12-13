@@ -17,6 +17,11 @@ static constexpr uint32_t GrinderBleSetupRetry = 5000;
 static portMUX_TYPE GrinderBleMux = portMUX_INITIALIZER_UNLOCKED;
 static GrinderBleMailbox GrinderBleInput{};
 
+#ifdef GRINDER_BLE_BENCH
+#include <esp_wifi.h>
+#include "xdrv_95_grinder_ble_bench.h"
+#endif
+
 static struct {
   NimBLEServer *server = nullptr;
   NimBLECharacteristic *reply = nullptr;
@@ -38,7 +43,16 @@ class GrinderBleServerCallbacks : public NimBLEServerCallbacks {
     const uint32_t now = millis();
     portENTER_CRITICAL(&GrinderBleMux);
     const bool accepted = GrinderBleInput.connect(handle, now);
+    const bool owner = accepted && GrinderBleInput.owner.handle == handle;
+#ifdef GRINDER_BLE_BENCH
+    const uint16_t interval = GrinderBench.request;
+#else
+    constexpr uint16_t interval = GrinderBlePreferredInterval;
+#endif
     portEXIT_CRITICAL(&GrinderBleMux);
+    if (owner && interval && interval != connection.getConnInterval()) {
+      server->updateConnParams(handle, interval, interval, 0, connection.getConnTimeout());
+    }
     if (!accepted) {
       server->disconnect(handle);
     }
@@ -54,9 +68,20 @@ class GrinderBleServerCallbacks : public NimBLEServerCallbacks {
 class GrinderBleCharacteristicCallbacks : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic *characteristic, NimBLEConnInfo &connection) override {
     const uint32_t receivedAt = millis();
+#ifdef GRINDER_BLE_BENCH
+    const uint32_t receivedUs = micros();
+#endif
     const NimBLEAttValue value = characteristic->getValue();
     portENTER_CRITICAL(&GrinderBleMux);
-    GrinderBleInput.write(connection.getConnHandle(), value.data(), value.size(), receivedAt);
+    auto *packet = GrinderBleInput.write(connection.getConnHandle(), value.data(), value.size(), receivedAt);
+#ifdef GRINDER_BLE_BENCH
+    if (packet) {
+      packet->receivedUs = receivedUs;
+      packet->interval = connection.getConnInterval();
+    }
+#else
+    (void)packet;
+#endif
     portEXIT_CRITICAL(&GrinderBleMux);
   }
 
@@ -71,6 +96,9 @@ static GrinderBleServerCallbacks GrinderBleServerEvents;
 static GrinderBleCharacteristicCallbacks GrinderBleCharacteristicEvents;
 
 bool GrinderBleControlActive(void) {
+#ifdef GRINDER_BLE_BENCH
+  if (GrinderBench.paused) { return true; }
+#endif
   if (GrinderTcpRelayStateOn()) { return true; }
   portENTER_CRITICAL(&GrinderBleMux);
   const bool connected = GrinderBleInput.owner.connected();
@@ -218,12 +246,15 @@ static void GrinderBleStop(const char *reason) {
   }
 }
 
-static void GrinderBleProcessCommand(const GrinderBlePeer &owner, const GrinderBleCommand &command, uint32_t receivedAt) {
+static void GrinderBleProcessCommand(const GrinderBlePeer &owner, const GrinderBleCommand &command, const GrinderBlePacket &packet) {
   if (command.parsed.reason != GRINDER_TCP_REASON_NONE) {
     GrinderBleReject(owner, command.id, command.parsed.reason);
     return;
   }
-  GrinderTcp.last_rx = receivedAt;
+  GrinderTcp.last_rx = packet.receivedAt;
+#ifdef GRINDER_BLE_BENCH
+  if (GrinderBench.recording) { GrinderBench.lastInterval = packet.interval; }
+#endif
   switch (command.parsed.action) {
     case GRINDER_TCP_ACTION_HELLO:
       GrinderTcp.greeted = true;
@@ -236,6 +267,11 @@ static void GrinderBleProcessCommand(const GrinderBlePeer &owner, const GrinderB
     case GRINDER_TCP_ACTION_OFF:
     case GRINDER_TCP_ACTION_BYE:
       GrinderTcpRelayOff();
+#ifdef GRINDER_BLE_BENCH
+      if (GrinderBleIsFastOff(packet.data, packet.length)) {
+        GrinderBench.record(packet, micros());
+      }
+#endif
       break;
     default:
       break;
@@ -286,7 +322,7 @@ static void GrinderBlePollOwner(const GrinderBlePeer &owner, GrinderTcpReason fa
     }
     const GrinderBleCommand command = GrinderBleRead(GrinderBle.line, packet.data, packet.length, GrinderTcp.greeted);
     if (!command.pending) {
-      GrinderBleProcessCommand(owner, command, packet.receivedAt);
+      GrinderBleProcessCommand(owner, command, packet);
     }
   }
 }
@@ -319,6 +355,9 @@ static void GrinderBlePollContender(const GrinderBlePeer &contender, uint32_t no
 }
 
 static void GrinderBleLoop(void) {
+#ifdef GRINDER_BLE_BENCH
+  GrinderBenchPollWifi();
+#endif
   if (GrinderTcp.suspended || TasmotaGlobal.restart_flag || TasmotaGlobal.ota_state_flag ||
       !GrinderTcpRelayHardwareSupported()) {
     if (GrinderBle.active || GrinderTcpRelayStateOn()) {

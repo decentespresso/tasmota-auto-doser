@@ -3,6 +3,7 @@
 #include "xdrv_95_grinder_ble_protocol.h"
 
 constexpr uint16_t GrinderBleNoPeer = UINT16_MAX;
+constexpr uint16_t GrinderBlePreferredInterval = 6;  // 7.5 ms in 1.25 ms units
 constexpr uint8_t GrinderBleQueueDepth = 8;
 
 struct GrinderBlePeer {
@@ -17,6 +18,10 @@ struct GrinderBlePeer {
 
 struct GrinderBlePacket {
   uint32_t receivedAt;
+#ifdef GRINDER_BLE_BENCH
+  uint32_t receivedUs;
+  uint16_t interval;
+#endif
   uint8_t length;
   uint8_t data[GrinderBleValueSize];
 };
@@ -62,14 +67,14 @@ struct GrinderBleMailbox {
     }
   }
 
-  void write(uint16_t handle, const uint8_t *data, size_t length, uint32_t receivedAt) {
+  GrinderBlePacket *write(uint16_t handle, const uint8_t *data, size_t length, uint32_t receivedAt) {
     if (owner.handle != handle || owner.closing || fault != GRINDER_TCP_REASON_NONE) {
-      return;
+      return nullptr;
     }
     const uint8_t id = length ? data[0] : 0;
     if (!owner.subscribed || !id || length < 2 || length > GrinderBleValueSize) {
       fail(id, GRINDER_TCP_REASON_INVALID_CHAR);
-      return;
+      return nullptr;
     }
     if (GrinderBleIsFastOff(data, length)) {
       head = count = 0;
@@ -77,13 +82,14 @@ struct GrinderBleMailbox {
     }
     if (count == GrinderBleQueueDepth) {
       fail(id, GRINDER_TCP_REASON_LINE_OVERFLOW);
-      return;
+      return nullptr;
     }
     GrinderBlePacket &packet = packets[(head + count) % GrinderBleQueueDepth];
     packet.receivedAt = receivedAt;
     packet.length = static_cast<uint8_t>(length);
     memcpy(packet.data, data, length);
     count++;
+    return &packet;
   }
 
   bool take(uint32_t generation, GrinderBlePacket &packet) {
