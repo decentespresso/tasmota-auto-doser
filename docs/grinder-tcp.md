@@ -1,5 +1,7 @@
 # Grinder TCP Firmware
 
+This guide describes the legacy TCP-only firmware. The [dual-transport builds](grinder-ble.md) retain the TCP protocol, port, discovery records and scale setup described here, but stop the listener while BLE owns the plug. Their image labels, console commands and maintenance behavior differ. Do not use the legacy HTTP smoke scripts to qualify a dual build.
+
 This project adds a native Tasmota driver for grinder control from an HDS scale over a local TCP connection. It is meant for trusted LAN use only. The plug MAC is an identity label, not authentication.
 
 ## Supported Firmware Builds

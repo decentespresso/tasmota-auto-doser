@@ -18,6 +18,7 @@ def production_source():
     start = web.index('      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_WIFI "Scanning..."));')
     end = web.index('      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_WIFI D_SCAN_DONE));', start)
     stop = function_source(driver, "void GrinderTcpStop(const char *reason) {")
+    stop += "\n" + function_source(driver, "void GrinderStopAll(const char *reason) {")
     return stop + "\nint ScanConfiguration() {\n" + web[start:end] + "\nreturn n;\n}\n"
 
 

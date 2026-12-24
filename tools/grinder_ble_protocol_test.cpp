@@ -62,6 +62,10 @@ static void TestPeerIsolationAndHandleReuse(void) {
   assert(mailbox.owns(generation));
   mailbox.disconnect(1);
   assert(!mailbox.owner.connected() && mailbox.contender.handle == 2);
+  assert(!mailbox.release() && !mailbox.connect(1, 39));
+  mailbox.disconnect(2);
+  assert(!mailbox.connect(1, 39));
+  assert(mailbox.release());
   assert(mailbox.connect(1, 40));
   mailbox.subscribe(1, true);
   mailbox.write(1, stop, sizeof(stop), 41);
@@ -93,6 +97,7 @@ static void TestPriorityOffAndOwnerFault(void) {
   assert(mailbox.faultId == 1 && !mailbox.owns(generation));
   assert(!mailbox.take(generation, packet));
   mailbox.disconnect(1);
+  assert(mailbox.release());
   assert(mailbox.connect(1, 20));
   mailbox.subscribe(1, true);
   assert(mailbox.owns(mailbox.owner.generation));

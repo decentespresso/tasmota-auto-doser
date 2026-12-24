@@ -56,9 +56,10 @@ def publish(repository, tag, directory, firmware):
         gh(
             repository, "release", "create", tag, "--draft", "--verify-tag",
             "--title", tag, "--notes",
-            "BLE grinder firmware. Requires HDS firmware with BLE grinder support. "
-            "For TCP-only HDS, use the [v1.1.0 plug firmware]"
-            "(https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v1.1.0).",
+            "HDS grinder control over BLE or legacy TCP (port 31980). The first connection "
+            "reserves control. There is no automatic handover during a dose. Neither protocol "
+            "authenticates clients: use only in a trusted area on a trusted LAN. "
+            "Disconnect the grinder and back up the plug configuration before flashing.",
         )
     elif {asset["name"] for asset in release["assets"]} - {path.name for path in files}:
         raise ValueError("Draft contains unexpected assets; inspect it before retrying")

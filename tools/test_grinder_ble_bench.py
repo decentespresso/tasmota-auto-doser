@@ -109,6 +109,8 @@ int main() {
   links.onConnect(&server, other);
   assert(server.requests == 1);
   links.onDisconnect(&server, owner, 0);
+  links.onDisconnect(&server, other, 0);
+  assert(GrinderBleInput.release());
   owner.interval = 6;
   links.onConnect(&server, owner);
   assert(server.requests == 1);
@@ -157,6 +159,7 @@ int main(int argc, char **) {
   GrinderBleInput.connect(1, now);
   fastOff(12);
   GrinderBleInput.disconnect(1);
+  assert(GrinderBleInput.release());
   assert(GrinderBench.total == 0);
   now += 1500;
   GrinderBenchPollWifi();
@@ -174,6 +177,7 @@ int main(int argc, char **) {
   GrinderBenchPollWifi();
   assert(!running);
   relayOn = false;
+  assert(GrinderBleInput.release());
   GrinderBenchPollWifi();
   assert(running);
   command("");
@@ -182,6 +186,7 @@ int main(int argc, char **) {
   GrinderBleInput.connect(1, now);
   fastOff(12);
   GrinderBleInput.disconnect(1);
+  assert(GrinderBleInput.release());
   command("");
   assert(response == stopped);
   XdrvMailbox = {1, "1"};
@@ -204,6 +209,7 @@ int main(int argc, char **) {
   GrinderBenchPollWifi();
   assert(running && !GrinderBench.pending);
   GrinderBleInput.disconnect(1);
+  assert(GrinderBleInput.release());
   fastOff(6);
   assert(GrinderBench.total == 0);
   GrinderBleServerCallbacks serverCb;
@@ -236,6 +242,7 @@ int main(int argc, char **) {
     assert(!relayOn && GrinderBench.total == 1);
     links.onDisconnect(&server, owner, 0);
     links.onDisconnect(&server, other, 0);
+    assert(GrinderBleInput.release());
     command("");
     puts(response.c_str());
     assert(response.find("\"Last\":40,\"Total\":1,\"FastOff\":[[7,40,25]]") != std::string::npos);

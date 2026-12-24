@@ -28,7 +28,7 @@
 #define XDRV_01                                   1
 
 #ifdef USE_GRINDER_TCP
-void GrinderTcpStop(const char *reason);
+void GrinderStopAll(const char *reason);
 #endif
 
 // Enable below demo feature only if defines USE_UNISHOX_COMPRESSION and USE_SCRIPT_WEB_DISPLAY are disabled
@@ -2569,7 +2569,7 @@ void HandleWifiConfiguration(void) {
 
       AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_WIFI "Scanning..."));
 #ifdef USE_GRINDER_TCP
-      GrinderTcpStop("wifi_scan");
+      GrinderStopAll("wifi_scan");
 #endif
 #ifdef USE_EMULATION
       UdpDisconnect();

@@ -91,6 +91,12 @@ class ReleasePublicationTest(unittest.TestCase):
         self.assertEqual(set(self.remote_bytes()), {*FIRMWARE, "SHA256SUMS.txt"})
         operations = tuple(command[2] for command in self.gh.calls)
         self.assertLess(operations.index("download"), operations.index("edit"))
+        create = next(command for command in self.gh.calls if command[2] == "create")
+        notes = create[create.index("--notes") + 1]
+        self.assertIn("BLE", notes)
+        self.assertIn("TCP", notes)
+        self.assertIn("31980", notes)
+        self.assertIn("trusted LAN", notes)
 
     def test_interrupted_upload_stays_draft_and_retry_completes(self):
         self.gh.fail_upload = True

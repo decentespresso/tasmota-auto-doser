@@ -1,0 +1,329 @@
+#include <cassert>
+#include <cerrno>
+#include <cstdio>
+#include <deque>
+#include <string>
+#include "xdrv_95_grinder_ble_mailbox.h"
+
+#define USE_GRINDER_BLE
+#define PSTR(x) x
+#define portMUX_TYPE bool
+#define portMUX_INITIALIZER_UNLOCKED false
+#define portENTER_CRITICAL(mux) do { assert(!*(mux)); *(mux) = true; } while (0)
+#define portEXIT_CRITICAL(mux) do { assert(*(mux)); *(mux) = false; } while (0)
+enum { FUNC_PRE_INIT, FUNC_INIT, FUNC_LOOP, FUNC_ABOUT_TO_RESTART, FUNC_INTERRUPT_STOP,
+       FUNC_INTERRUPT_START, FUNC_SAVE_BEFORE_RESTART, FUNC_COMMAND, FUNC_SET_POWER,
+       FUNC_SET_DEVICE_POWER, FUNC_ACTIVE };
+enum { POWER_OFF_FORCE, POWER_ON, SRC_IGNORE, LOG_LEVEL_INFO, LOG_LEVEL_ERROR, MSG_DONTWAIT };
+using power_t = uint32_t;
+struct { power_t power, blink_mask; unsigned skip_sleep, restart_flag, ota_state_flag; } TasmotaGlobal{};
+uint32_t now = 100;
+uint32_t millis() { return now; }
+bool TimeReached(uint32_t t) { return static_cast<int32_t>(now - t) >= 0; }
+#define strlcpy testStrlcpy
+void testStrlcpy(char *out, const char *s, size_t n) { if (s != out) snprintf(out, n, "%s", s); }
+void AddLog(int, const char *, ...) {}
+void AddLogServerActive(const char *) {}
+void GrinderTcpPreInit() {}
+void GrinderTcpInit() {}
+void GrinderTcpObservePower() {}
+bool GrinderTcpSetDevicePower() { return false; }
+void GrinderTcpNeutralizePowerControls() {}
+bool layout = true;
+bool GrinderTcpRelayHardwareSupported() { return layout; }
+void GrinderTcpRelayOffDirect(const char * = nullptr);
+void ExecuteCommandPower(int, int, int);
+bool GrinderTcpCacheIdentity();
+void GrinderTcpObserveDiagnostics() {}
+void GrinderTcpRemoveMdnsService();
+void GrinderTcpStart();
+struct { bool begun = true; } Mdns;
+constexpr int WIFI_STA = 1, WL_CONNECTED = 3;
+struct { bool mux, pending_down, pending_ip_changed; } WifiEventState{};
+struct {
+  bool online = true;
+  int mode = WIFI_STA;
+  int status() { return online ? WL_CONNECTED : 0; }
+  int getMode() { return mode; }
+  uint32_t localIP() { return 1; }
+} WiFi;
+bool WifiHasIPv4() { return WiFi.online; }
+unsigned wifiGeneration;
+uint32_t WifiEventGeneration() { return wifiGeneration; }
+uint16_t WifiLinkCount() { return 1; }
+void GrinderTcpFormatBssid(char *dest, size_t n) { strlcpy(dest, "AA:BB:CC:DD:EE:FF", n); }
+
+struct Socket {
+  bool alive = false;
+  std::string input, output;
+} sockets[8];
+int send(int fd, const char *p, size_t n, int) {
+  sockets[fd].output.append(p, n);
+  return static_cast<int>(n);
+}
+struct WiFiClient {
+  int id = 0;
+  bool connected() { return sockets[id].alive; }
+  explicit operator bool() { return connected(); }
+  void stop() { sockets[id].alive = false; }
+  void setNoDelay(bool) {}
+  unsigned remoteIP() { return 42; }
+  unsigned remotePort() { return 43; }
+  int fd() { return id; }
+  size_t available() { return sockets[id].input.size(); }
+  int read() {
+    auto &s = sockets[id].input;
+    const auto c = s.front();
+    s.erase(0, 1);
+    return c;
+  }
+};
+struct WiFiServer {
+  explicit WiFiServer(int port) { assert(port == 31980); }
+  bool listening = false;
+  std::deque<int> backlog;
+  void (*onAccept)() = nullptr;
+  explicit operator bool() { return listening; }
+  void begin() { listening = true; }
+  void setNoDelay(bool) {}
+  void stop() {
+    assert(!TasmotaGlobal.power);
+    for (int id : backlog) { sockets[id].alive = false; }
+    backlog.clear();
+    listening = false;
+  }
+  void connect(int id, const char *bytes) {
+    assert(listening);
+    sockets[id] = {true, bytes, ""};
+    backlog.push_back(id);
+  }
+  bool hasClient() { return !backlog.empty(); }
+  WiFiClient accept() {
+    const int id = backlog.front();
+    backlog.pop_front();
+    if (onAccept) { onAccept(); onAccept = nullptr; }
+    return {id};
+  }
+};
+struct NimBLEAdvertising {
+  bool active = false;
+  bool stopAllowed = true;
+  bool isAdvertising() { return active; }
+  void start() { active = true; }
+  bool stop() { if (stopAllowed) { active = false; } return stopAllowed; }
+} advertising;
+struct NimBLEServer { void disconnect(uint16_t h); } server;
+struct NimBLECharacteristic {
+  bool notify(const uint8_t *, size_t, uint16_t) { return true; }
+} reply;
+static bool GrinderBleConfigure();
+
+__DRIVER__
+
+void NimBLEServer::disconnect(uint16_t h) { GrinderBleInput.disconnect(h); }
+bool bleAvailable = true;
+static bool GrinderBleConfigure() {
+  if (!bleAvailable) { return false; }
+  GrinderBle.server = &server;
+  GrinderBle.advertising = &advertising;
+  GrinderBle.reply = &reply;
+  return true;
+}
+bool GrinderTcpCacheIdentity() {
+  strcpy(GrinderTcp.plug_mac, "AA:BB:CC:DD:EE:FF");
+  return true;
+}
+void GrinderTcpAdvertise() { GrinderTcp.advertised = true; }
+void GrinderTcpRemoveMdnsService() { GrinderTcp.advertised = false; }
+void GrinderTcpRelayOffDirect(const char *) {
+  TasmotaGlobal.power = 0;
+  GrinderTcp.authorized_on = false;
+}
+unsigned starts = 0;
+void ExecuteCommandPower(int, int action, int) {
+  if (!GrinderTcpSetDevicePowerGuard(action == POWER_ON, SRC_IGNORE)) {
+    TasmotaGlobal.power = action == POWER_ON;
+    starts += TasmotaGlobal.power;
+  }
+}
+void tick(unsigned elapsed = 1) {
+  now += elapsed;
+  Xdrv95(FUNC_LOOP);
+  assert(!GrinderBleMux && !WifiEventState.mux);
+  if (TasmotaGlobal.power) { assert(GrinderTcpRelayOwned()); }
+}
+void idle() {
+  tick(110);
+  assert(GrinderCurrentTransport() == GrinderTransport::Idle);
+  assert(!GrinderTcp.client_open && !TasmotaGlobal.power);
+  assert(GrinderTcpServer && GrinderTcp.advertised && advertising.active);
+}
+void bleWrite(const char *s) {
+  uint8_t packet[GrinderBleValueSize]{7};
+  assert(strlen(s) < sizeof(packet));
+  memcpy(packet + 1, s, strlen(s));
+  assert(GrinderBleInput.write(1, packet, strlen(s) + 1, now));
+}
+void bleConnect() {
+  assert(GrinderBleInput.connect(1, now));
+  GrinderBleInput.subscribe(1, true);
+  advertising.active = false;
+}
+void bleStart() {
+  bleWrite("HELLO 11:22:33:44:");
+  bleWrite("55:66\n");
+  bleWrite("ON\n");
+  tick();
+  assert(TasmotaGlobal.power && !GrinderTcpServer && !GrinderTcp.advertised);
+}
+constexpr auto tcpStart = "HELLO 11:22:33:44:55:66\nON\n";
+void startTcp() {
+  GrinderTcpServer.connect(1, tcpStart);
+  tick();
+  assert(GrinderCurrentTransport() == GrinderTransport::Tcp && !advertising.active);
+  assert(!GrinderBleInput.connect(1, now) && GrinderBleControlActive());
+  tick();
+  tick();
+  assert(TasmotaGlobal.power);
+}
+
+int main() {
+  idle();
+  assert(GrinderTcpSetDevicePowerGuard(1, 0));
+  // A GAP callback between socket accept and reservation wins, not queued TCP bytes.
+  GrinderTcpServer.connect(1, tcpStart);
+  GrinderTcpServer.onAccept = bleConnect;
+  tick();
+  assert(!sockets[1].alive && starts == 0);
+  GrinderTcpServer.connect(2, tcpStart);
+  bleStart();
+  assert(!sockets[2].alive);
+  WiFi.online = false;
+  WifiEventState.pending_down = true;
+  ++wifiGeneration;
+  tick();
+  assert(TasmotaGlobal.power);
+  bleWrite("!");
+  tick();
+  assert(!TasmotaGlobal.power && GrinderBleControlActive() && !GrinderTcpServer);
+  bleWrite("ON\n");
+  GrinderBleInput.disconnect(1);
+  assert(!GrinderBleInput.connect(1, now));
+  tick();
+  assert(!TasmotaGlobal.power && starts == 1 && !GrinderTcpServer);
+  WiFi.online = true;
+  WifiEventState.pending_down = false;
+  idle();
+
+  startTcp();
+  GrinderTcpServer.connect(2, tcpStart);
+  tick();
+  tick();
+  assert(sockets[2].output.find("BUSY ") == 0 && TasmotaGlobal.power);
+  sockets[1].input = "!";
+  tick();
+  assert(!TasmotaGlobal.power && !advertising.active && GrinderBleControlActive());
+  sockets[1].input = "ON\n";
+  tick();
+  assert(TasmotaGlobal.power);
+  GrinderTcpServer.connect(3, tcpStart);
+  sockets[1].alive = false;
+  tick();
+  assert(!TasmotaGlobal.power && !sockets[3].alive);
+  idle();
+  assert(starts == 3);
+
+  // An owner dropping with power ON must shut down before either link can reconnect.
+  bleConnect();
+  bleStart();
+  bleWrite("ON\n");
+  GrinderBleInput.disconnect(1);
+  assert(!GrinderTryClaimTcp());
+  tick();
+  assert(!TasmotaGlobal.power && !GrinderBleInput.count);
+  idle();
+  GrinderTcpServer.connect(1, "ON\n");
+  tick();
+  tick();
+  assert(!TasmotaGlobal.power && sockets[1].output.find("ERR ") == 0);
+  tick(250);
+  idle();
+
+  startTcp();
+  WifiEventState.pending_down = true;
+  tick();
+  assert(!TasmotaGlobal.power && !sockets[1].alive);
+  WifiEventState.pending_down = false;
+  idle();
+
+  startTcp();
+  sockets[1].input = "BYE\nON\n";
+  tick();
+  assert(!TasmotaGlobal.power && !GrinderBleInput.connect(1, now));
+  tick(250);
+  idle();
+  bleConnect();
+  bleWrite("ON\n");
+  tick();
+  assert(!TasmotaGlobal.power);
+  tick();
+  idle();
+
+  GrinderTcpServer.connect(1, tcpStart);
+  tick();
+  tick(1000);
+  assert(!sockets[1].alive && !GrinderTcp.greeted);
+  idle();
+  bleConnect();
+  tick(2000);
+  tick();
+  idle();
+  bleConnect();
+  bleStart();
+  tick(2000);
+  assert(!TasmotaGlobal.power);
+  tick();
+  idle();
+  startTcp();
+  sockets[1].input = "PING\n";
+  tick(2000);
+  assert(!sockets[1].alive && !TasmotaGlobal.power);
+  idle();
+
+  bleConnect();
+  bleStart();
+  Xdrv95(FUNC_INTERRUPT_STOP);
+  assert(!TasmotaGlobal.power && !GrinderBleInput.enabled);
+  Xdrv95(FUNC_INTERRUPT_START);
+  tick();
+  idle();
+  startTcp();
+  TasmotaGlobal.ota_state_flag = 1;
+  tick();
+  assert(!TasmotaGlobal.power && !sockets[1].alive && !GrinderTcpServer);
+  assert(!GrinderBleControlActive() && !GrinderBleInput.enabled);
+  assert(!GrinderBleInput.connect(1, now));
+  TasmotaGlobal.ota_state_flag = 0;
+  tick();
+  idle();
+
+  advertising.stopAllowed = false;
+  GrinderTcpServer.connect(1, tcpStart);
+  tick();
+  assert(!sockets[1].alive);
+  advertising.stopAllowed = true;
+  idle();
+  WiFi.mode = 3;
+  tick();
+  assert(!GrinderTcpServer && advertising.active);
+  WiFi.mode = WIFI_STA;
+  layout = false;
+  tick();
+  assert(!GrinderTcpServer && !advertising.active);
+  layout = true;
+  bleAvailable = false;
+  GrinderBle.advertising = nullptr;
+  tick(5000);
+  startTcp();
+  puts("dual transport checks passed");
+}

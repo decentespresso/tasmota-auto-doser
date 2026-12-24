@@ -25,7 +25,7 @@ def main():
         "void GrinderTcpRelayOff(", "void GrinderTcpResetTx(",
         "void GrinderTcpResetActiveClient(", "void GrinderTcpCloseActiveNow(",
         "void GrinderTcpStart(", "void GrinderTcpStopClosingClients(",
-        "void GrinderTcpStop(", "void GrinderTcpLoop(",
+        "void GrinderTcpStop(", "void GrinderStopAll(", "void GrinderTcpLoop(",
         "bool Xdrv95(",
     )]
     functions += [function(support, "void AllowInterrupts("),
