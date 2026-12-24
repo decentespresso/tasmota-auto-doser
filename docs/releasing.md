@@ -24,7 +24,7 @@ Before tagging:
 4. Confirm that all three firmware environments built for the reviewed changes.
 5. Smoke-test each device image with the grinder disconnected before claiming that device is hardware-tested with BLE.
 6. Confirm Web/API `Power1 ON` cannot turn on the relay and maintenance HTTP stays paused until the owner disconnects and the relay is OFF.
-7. Confirm BLE `HELLO`, `ON`, `OFF`, `!`, `STATE`, `BYE`, second-client `BUSY`, dropped-client fail-safe, and heartbeat timeout. Complete the [physical timing checks](grinder-ble.md#verification) on the candidate firmware for each model claimed as qualified.
+7. Confirm BLE and TCP `HELLO`, `ON`, `OFF`, `!`, `STATE`, `BYE`, second-client `BUSY`, dropped-client fail-safe, and heartbeat timeout. Test both connection orders, simultaneous claims, and loss of Wi-Fi during each transport. Complete the [physical timing checks](grinder-ble.md#verification) on the candidate firmware for each model claimed as qualified.
 
 ## Release Assets
 

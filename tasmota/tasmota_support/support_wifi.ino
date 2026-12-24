@@ -868,6 +868,15 @@ uint32_t WifiEventGeneration(void) {
   return WifiEventState.generation;
 }
 
+// WifiCheck is deferred during grinder control. Do not wait for it to notice
+// a disconnect/reconnect before invalidating an active TCP session.
+bool WifiGrinderLinkChanged(void) {
+  portENTER_CRITICAL(&WifiEventState.mux);
+  const bool changed = WifiEventState.pending_down || WifiEventState.pending_ip_changed;
+  portEXIT_CRITICAL(&WifiEventState.mux);
+  return changed;
+}
+
 uint32_t WifiLastRecoveryDuration(void) {
   return WifiEventState.last_recovery_duration;
 }

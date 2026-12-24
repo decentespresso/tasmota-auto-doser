@@ -101,7 +101,7 @@ bool GrinderBleControlActive(void) {
 #endif
   if (GrinderTcpRelayStateOn()) { return true; }
   portENTER_CRITICAL(&GrinderBleMux);
-  const bool connected = GrinderBleInput.owner.connected();
+  const bool connected = GrinderBleInput.owner.connected() || GrinderBleInput.transport == GrinderTransport::Tcp;
   portEXIT_CRITICAL(&GrinderBleMux);
   return connected;
 }
@@ -354,26 +354,7 @@ static void GrinderBlePollContender(const GrinderBlePeer &contender, uint32_t no
   }
 }
 
-static void GrinderBleLoop(void) {
-#ifdef GRINDER_BLE_BENCH
-  GrinderBenchPollWifi();
-#endif
-  if (GrinderTcp.suspended || TasmotaGlobal.restart_flag || TasmotaGlobal.ota_state_flag ||
-      !GrinderTcpRelayHardwareSupported()) {
-    if (GrinderBle.active || GrinderTcpRelayStateOn()) {
-      GrinderBleStop("maintenance_or_layout");
-    }
-    return;
-  }
-  if (!GrinderBle.active) {
-    if (!GrinderBleConfigure()) {
-      return;
-    }
-    portENTER_CRITICAL(&GrinderBleMux);
-    GrinderBleInput.enabled = true;
-    portEXIT_CRITICAL(&GrinderBleMux);
-    GrinderBle.active = true;
-  }
+static void GrinderBlePoll(void) {
   portENTER_CRITICAL(&GrinderBleMux);
   const GrinderBlePeer owner = GrinderBleInput.owner;
   const GrinderBlePeer contender = GrinderBleInput.contender;
@@ -387,9 +368,4 @@ static void GrinderBleLoop(void) {
     TasmotaGlobal.skip_sleep = 1;
   }
   GrinderBlePollContender(contender, now);
-  if ((!owner.connected() || !contender.connected()) && !GrinderBle.advertising->isAdvertising() &&
-      now - GrinderBle.advertisingAttemptAt >= GrinderBleAdvertisingRetry) {
-    GrinderBle.advertisingAttemptAt = now;
-    GrinderBle.advertising->start();
-  }
 }

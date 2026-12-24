@@ -26,7 +26,11 @@ struct GrinderBlePacket {
   uint8_t data[GrinderBleValueSize];
 };
 
+enum class GrinderTransport : uint8_t { Idle, Ble, Tcp };
+
 struct GrinderBleMailbox {
+  // The main loop releases this reservation only after OFF and queue cleanup.
+  GrinderTransport transport = GrinderTransport::Idle;
   GrinderBlePeer owner;
   GrinderBlePeer contender;
   GrinderBlePacket packets[GrinderBleQueueDepth]{};
@@ -39,11 +43,19 @@ struct GrinderBleMailbox {
   bool urgent = false;
 
   bool connect(uint16_t handle, uint32_t now) {
-    if (!enabled || (owner.connected() && contender.connected())) {
+    if (!enabled || transport == GrinderTransport::Tcp || contender.connected() ||
+        (transport == GrinderTransport::Ble && !owner.connected())) {
       return false;
     }
+    transport = GrinderTransport::Ble;
     GrinderBlePeer &peer = owner.connected() ? contender : owner;
     peer = {handle, ++generation, now};
+    return true;
+  }
+
+  bool release() {
+    if (owner.connected() || contender.connected()) { return false; }
+    transport = GrinderTransport::Idle;
     return true;
   }
 

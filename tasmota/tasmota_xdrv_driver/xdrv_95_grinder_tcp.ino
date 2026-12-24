@@ -166,12 +166,14 @@ bool GrinderTcpRelayStateOn(void) {
 }
 
 #ifdef USE_GRINDER_BLE
-static bool GrinderBleOwnsRelayLink(void);
+static bool GrinderOwnsRelayLink(void);
+static bool GrinderTryClaimTcp(void);
+static void GrinderReleaseTransport(void);
 #endif
 
 bool GrinderTcpRelayOwned(void) {
 #ifdef USE_GRINDER_BLE
-  if (!GrinderBleOwnsRelayLink()) {
+  if (!GrinderOwnsRelayLink()) {
     return false;
   }
 #endif
@@ -513,6 +515,11 @@ void GrinderTcpPollServer(void) {
     accepted++;
     if (GrinderTcp.client_open) {
       GrinderTcpRejectBusy(client);
+#ifdef USE_GRINDER_BLE
+    } else if (!GrinderTryClaimTcp()) {
+      client.stop();
+      return;
+#endif
     } else {
       GrinderTcpAccept(client);
     }
@@ -594,7 +601,6 @@ void GrinderTcpLoop(void) {
 #endif
 
 void GrinderTcpStart(void) {
-#ifndef USE_GRINDER_BLE
   if (GrinderTcp.suspended || TasmotaGlobal.restart_flag || TasmotaGlobal.ota_state_flag) {
     return;
   }
@@ -626,7 +632,6 @@ void GrinderTcpStart(void) {
   GrinderTcp.mdns_retry_at = millis();
   GrinderTcpAdvertise();
   AddLogServerActive(PSTR("Grinder TCP"));
-#endif
 }
 
 void GrinderTcpStopClosingClients(void) {
@@ -639,9 +644,6 @@ void GrinderTcpStopClosingClients(void) {
 }
 
 void GrinderTcpStop(const char *reason) {
-#ifdef USE_GRINDER_BLE
-  GrinderBleStop(reason);
-#else
   GrinderTcpRelayOff(reason);
   GrinderTcpCloseActiveNow(false, reason);
   GrinderTcpStopClosingClients();
@@ -653,8 +655,21 @@ void GrinderTcpStop(const char *reason) {
     GrinderTcpRecordEvent("server_stopped");
   }
   GrinderTcpRemoveMdnsService();
+}
+
+void GrinderStopAll(const char *reason) {
+#ifdef USE_GRINDER_BLE
+  if (GrinderTcp.server_started) { GrinderTcpStop(reason); }
+  GrinderBleStop(reason);
+  GrinderReleaseTransport();
+#else
+  GrinderTcpStop(reason);
 #endif
 }
+
+#ifdef USE_GRINDER_BLE
+#include "tasmota_xdrv_driver/xdrv_95_grinder_dual.h"
+#endif
 
 void GrinderTcpRestartServer(const char *reason) {
   const bool restarting = GrinderTcpDiag.server_generation > 0;
@@ -722,7 +737,7 @@ bool Xdrv95(uint32_t function) {
       break;
 #ifdef USE_GRINDER_BLE
     case FUNC_LOOP:
-      GrinderBleLoop();
+      GrinderDualLoop();
       break;
 #else
     case FUNC_NETWORK_UP:
@@ -741,7 +756,7 @@ bool Xdrv95(uint32_t function) {
     case FUNC_ABOUT_TO_RESTART:
     case FUNC_INTERRUPT_STOP:
       GrinderTcp.suspended = true;
-      GrinderTcpStop("maintenance");
+      GrinderStopAll("maintenance");
       break;
     case FUNC_INTERRUPT_START:
       GrinderTcp.suspended = false;
@@ -752,7 +767,7 @@ bool Xdrv95(uint32_t function) {
 #endif
       break;
     case FUNC_SAVE_BEFORE_RESTART:
-      GrinderTcpStop("device_restart");
+      GrinderStopAll("device_restart");
       break;
     case FUNC_COMMAND:
 #ifndef USE_GRINDER_BLE
@@ -769,7 +784,7 @@ bool Xdrv95(uint32_t function) {
       break;
     case FUNC_ACTIVE:
 #ifdef USE_GRINDER_BLE
-      result = GrinderBle.active;
+      result = GrinderBle.active || GrinderTcp.server_started;
 #else
       result = GrinderTcp.server_started || GrinderTcp.client_open;
 #endif

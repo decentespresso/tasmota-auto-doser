@@ -1,14 +1,14 @@
 # Tasmota Grind by Weight Firmware
 
-Decent Espresso firmware for controlling a grinder from an HDS scale. The three grinder builds in this checkout use Bluetooth Low Energy (BLE) for grinder control. Tasmota still supports Wi-Fi maintenance and web firmware upload.
+Decent Espresso firmware for controlling a grinder from an HDS scale. The three grinder builds in this checkout accept Bluetooth Low Energy (BLE) or legacy TCP over Wi-Fi, one connection at a time.
 
 This is not a general Tasmota distribution. Official Tasmota binaries do not include the grinder driver.
 
-For Wi-Fi/TCP builds, use the [v1.1.0 TCP release](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v1.1.0) and the [TCP setup and protocol](docs/grinder-tcp.md). The experimental BLE builds below must be built from this checkout. License: [GPL-3.0-only](LICENSE.txt).
+Build from this checkout for dual control. The published [v2.0.1 firmware](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.1) is BLE-only; [v1.1.0](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v1.1.0) is TCP-only. License: [GPL-3.0-only](LICENSE.txt).
 
 ## Quick Install
 
-For a new NOUS A6T, the [step-by-step setup guide with screenshots](docs/plug-setup.md) covers Wi-Fi setup, configuration backup, and firmware upload. Use the [BLE checks](docs/grinder-ble.md#verification) after uploading a BLE build.
+For a new NOUS A6T, the [step-by-step setup guide with screenshots](docs/plug-setup.md) covers Wi-Fi setup, configuration backup, and firmware upload. Use the [dual-transport checks](docs/grinder-ble.md#verification) after uploading.
 
 Build the firmware below for your plug model.
 
@@ -22,7 +22,7 @@ Before flashing, disconnect the grinder. Back up the current Tasmota configurati
 
 Do not use official Tasmota OTA binaries for grinder control. They do not contain the grinder driver.
 
-You also need HDS firmware with BLE grinder support. TCP-only HDS builds cannot control these plug builds. The HDS scale decides when to start and stop by weight.
+Use HDS firmware with Grind by Weight. BLE scales do not require a shared network. For a TCP-only scale, use the [legacy setup](docs/grinder-tcp.md#hds-scale-setup) on the same trusted LAN. The scale chooses when to start and stop by weight. This does not add TCP to a BLE-only scale.
 
 ## Supported Devices
 
@@ -46,17 +46,17 @@ See [the TCP hardware table](docs/grinder-tcp.md#hardware-support) for evidence 
 
 ## How It Works
 
-The firmware advertises a BLE service and accepts one owner. The scale subscribes for replies, sends `HELLO`, and keeps the session alive. A second connection receives `BUSY` once it subscribes and cannot control the relay.
+When idle the plug advertises BLE and, on a connected Wi-Fi station with IPv4, TCP port 31980. The first accepted connection reserves control before `HELLO`. A BLE owner closes the TCP listener; a TCP owner stops BLE advertising. Neither transport can take over a dose. After disconnect the plug turns OFF and discards queued commands before accepting a new session. A new `HELLO` and explicit `ON` are required.
 
 The relay defaults to OFF. The firmware commands `Power1 OFF` on boot, owner disconnect, missing heartbeat, invalid input, `BYE`, `OFF` or `!`, maintenance, and unsupported relay layout.
 
-Only the active BLE owner can turn `Power1 ON`. The web UI, HTTP API, MQTT, buttons, rules, timers, and retained state cannot arm the grinder. Grinder control does not listen on TCP.
+Only the active owner can turn `Power1 ON`. The web UI, HTTP API, MQTT, buttons, rules, timers, and retained state cannot arm the grinder.
 
 For Wi-Fi setup or web updates, disable grinder mode on the scale to disconnect it. The plug defers maintenance for the entire owner connection, even between doses when the relay is OFF.
 
 On the HDS side, grinder mode starts only after the empty cup is stable, stops at cutoff, waits for cup removal before rearming, learns adaptive safety from valid shots, and keeps weighing responsive when the plug is offline.
 
-Use this unauthenticated BLE service only in a trusted area. A nearby device in radio range can claim an unowned plug; the advertised MAC is an identity label, not authentication.
+**Neither transport authenticates the controller.** A device within BLE range or with network access to TCP port 31980 can claim an idle plug. Use only in a trusted area on an isolated, trusted LAN. Never forward the port. Use the BLE-only release if network control is not acceptable.
 
 ## HDS Scale Setup
 
@@ -81,7 +81,7 @@ See the [BLE protocol and checks](docs/grinder-ble.md). The older commissioning 
 
 Public project releases use semantic versions, starting with `v1.0.0`.
 
-The firmware reports the upstream Tasmota base version plus the image name, for example `15.5.0.1(nous-a6t-grinder-ble)`. The public release version is the GitHub release tag.
+The firmware reports the upstream Tasmota base version plus the image name. Look for `nous-a6t-grinder-dual`, `athom-v3-grinder-dual` or `grinder-dual32` to distinguish these builds from the older BLE-only images. The public release version is the GitHub release tag.
 
 ## Build From Source
 
