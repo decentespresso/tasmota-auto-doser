@@ -35,7 +35,7 @@
 
 enum {
   FUNC_PRE_INIT, FUNC_INIT, FUNC_NETWORK_UP, FUNC_LOOP, FUNC_NETWORK_DOWN,
-  FUNC_SAVE_BEFORE_RESTART, FUNC_COMMAND, FUNC_SET_POWER, FUNC_SET_DEVICE_POWER,
+  FUNC_SAVE_SETTINGS, FUNC_SAVE_BEFORE_RESTART, FUNC_COMMAND, FUNC_SET_POWER, FUNC_SET_DEVICE_POWER,
   FUNC_ACTIVE, FUNC_ABOUT_TO_RESTART, FUNC_INTERRUPT_STOP, FUNC_INTERRUPT_START
 };
 
@@ -165,6 +165,7 @@ void XdrvXsnsCall(uint32_t function) { Xdrv95(function); }
 void XsnsXdrvCall(uint32_t function) { Xdrv95(function); }
 void SettingsSave(uint8_t) {
   assert(output_power == 0);
+  XsnsXdrvCall(FUNC_SAVE_SETTINGS);
   persisted_power = Settings->power;
 }
 bool bitRead(uint32_t value, uint32_t bit) { return (value >> bit) & 1; }
@@ -239,6 +240,21 @@ void AssertStopped() {
   assert(!GrinderTcp.client_open);
   assert(!GrinderTcp.server_started);
   assert(!GrinderTcp.closing[0].open);
+}
+
+void TestSaveExcludesLiveGrinderRelay() {
+  Arm();
+  for (const uint32_t other_power : {0U, 2U}) {
+    Settings->power = TasmotaGlobal.power | other_power;
+    XsnsXdrvCall(FUNC_SAVE_SETTINGS);
+    assert(Settings->power == other_power);
+  }
+  assert(Settings->flag.save_state);
+  assert(TasmotaGlobal.power == 1 && output_power == 1 && GrinderTcpRelayOwned());
+
+  SettingsSaveAll();
+  AssertStopped();
+  assert(persisted_power == 0);
 }
 
 void TestRestartSnapshotsOff() {
@@ -353,6 +369,7 @@ void TestResumeWithoutNetworkStaysOff() {
 }
 
 int main() {
+  TestSaveExcludesLiveGrinderRelay();
   TestRestartSnapshotsOff();
   TestWebUploadFailureAndAbortRecoverOff();
   TestSuccessfulUploadCannotRearmBeforeRestart();
