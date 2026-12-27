@@ -751,6 +751,10 @@ bool Xdrv95(uint32_t function) {
       }
 #endif
       break;
+    case FUNC_SAVE_SETTINGS:
+      // Relay1 always boots OFF. Keep dose transitions out of the settings CRC.
+      Settings->power &= (POWER_MASK ^ 1);
+      break;
     case FUNC_SAVE_BEFORE_RESTART:
       GrinderTcpStop("device_restart");
       break;
